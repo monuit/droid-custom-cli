@@ -1,0 +1,60 @@
+# Build artifacts
+/target/
+**/target/
+/dist/
+/build/
+/out/
+
+# Node/Tauri artifacts
+node_modules/
+.pnpm-store/
+yarn.lock
+package-lock.json
+pnpm-lock.yaml
+src-tauri/target/
+
+# Logs and temp
+*.log
+logs/
+/tmp/
+*.tmp
+*.swp
+*.swo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# IDE/editor
+.vscode/
+.idea/
+*.iml
+*.code-workspace
+
+# OS noise
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Coverage & reports
+coverage/
+*.lcov
+reports/
+
+# Docker volumes and data
+/docker-data/
+/postgres-data/
+
+# Generated artifacts
+artifacts/
+export/
+
+# Misc
+*.bak
+*.orig
+*/__pycache__/

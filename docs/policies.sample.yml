@@ -1,0 +1,29 @@
+# Example policy file for the guarded CLI
+policies:
+  - name: limit_change_scope
+    description: Require approval when the external CLI may apply changes
+    matchers:
+      command_contains_any:
+        - "apply"
+        - "deploy"
+    controls:
+      require_approval:
+        gate: change_scope
+        prompt: "Applying changes requires a human approval"
+        severity: high
+      change_budget:
+        max_files: 25
+        max_lines: 800
+        allowed_roots:
+          - "src"
+          - "config"
+        denied_roots:
+          - "target"
+          - "node_modules"
+
+  - name: forbid_mass_delete
+    description: Block destructive recursive deletions
+    matchers:
+      command_regex: ".*rm\s+-rf\s+/?.*"
+    controls:
+      deny: "Recursive delete operations are disabled in the guarded shell"

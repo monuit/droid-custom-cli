@@ -1,0 +1,54 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: droid_guard_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-guardian}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-guardian}
+      POSTGRES_DB: ${POSTGRES_DB:-guardian}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - guard-net
+
+  sandbox-worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/sandbox-worker.Dockerfile
+    container_name: droid_guard_sandbox
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - RUST_LOG=info
+      - SANDBOX_POSTGRES_HOST=postgres
+      - SANDBOX_POSTGRES_PORT=5432
+      - SANDBOX_POSTGRES_DB=${POSTGRES_DB:-guardian}
+      - SANDBOX_POSTGRES_USER=${POSTGRES_USER:-guardian}
+      - SANDBOX_POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-guardian}
+    volumes:
+      - ../..:/workspace:ro
+      - sandbox-cache:/sandbox
+    command: ["/app/sandbox-worker", "--listen", "0.0.0.0:8080"]
+    networks:
+      - guard-net
+
+volumes:
+  postgres-data:
+  sandbox-cache:
+
+networks:
+  guard-net:
+    driver: bridge

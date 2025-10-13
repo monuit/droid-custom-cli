@@ -1,0 +1,47 @@
+[workspace]
+members = [
+    "app-core",
+    "app-cli",
+    "app-db-cli",
+    "app-sandbox",
+    "app-sandbox-worker",
+    "app-ui/src-tauri"
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "Proprietary"
+authors = ["Droid Guard Team"]
+
+[workspace.dependencies]
+anyhow = "1.0"
+async-trait = "0.1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+config = "0.14"
+deadpool-postgres = { version = "0.12", features = ["serde"] }
+dirs = "5.0"
+futures = "0.3"
+ignore = "0.4"
+bytecount = "0.6"
+reqwest = { version = "0.11", features = ["json", "stream"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+sha2 = "0.10"
+itertools = "0.13"
+regex = "1.10"
+similar = { version = "2.3", features = ["inline"] }
+thiserror = "1.0"
+tokio = { version = "1.38", features = ["rt-multi-thread", "macros", "process", "signal", "io-util", "fs", "time"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
+tokio-stream = "0.1"
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1.7", features = ["serde", "v4"] }
+walkdir = "2.5"
+url = "2.5"
+urlencoding = "2.1"

@@ -1,0 +1,8 @@
+target
+node_modules
+.git
+.gitignore
+infra/docker
+migrations/sql/*.sql~
+artifacts
+**/*.log

@@ -1,0 +1,14 @@
+[package]
+name = "app-db-cli"
+version = "0.1.0"
+edition = "2021"
+license = "Proprietary"
+description = "Database migration helper"
+
+[dependencies]
+anyhow.workspace = true
+app-core = { path = "../app-core" }
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

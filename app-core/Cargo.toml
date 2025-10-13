@@ -1,0 +1,40 @@
+[package]
+name = "app-core"
+version = "0.1.0"
+edition = "2021"
+license = "Proprietary"
+description = "Core orchestration layer for the Droid guard CLI"
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytecount.workspace = true
+chrono.workspace = true
+config.workspace = true
+deadpool-postgres.workspace = true
+dirs.workspace = true
+futures.workspace = true
+ignore.workspace = true
+itertools.workspace = true
+url.workspace = true
+urlencoding.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+similar.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+walkdir.workspace = true
+reqwest.workspace = true
+
+[features]
+default = ["postgres"]
+postgres = []
