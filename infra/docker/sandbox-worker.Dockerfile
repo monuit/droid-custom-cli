@@ -1,18 +1,12 @@
 # syntax=docker/dockerfile:1.6
 
-FROM cgr.dev/chainguard/rust:latest AS build
+FROM rust:1.80-slim-bullseye AS build
 WORKDIR /workspace
 
 # Install build dependencies
-RUN apk add --no-cache musl-dev pkgconfig openssl-dev && \
-    cargo install just --locked && \
-    rustup component add clippy rustfmt
-
-# Cache dependencies
-COPY Cargo.toml ./
-COPY app-core/Cargo.toml app-core/
-COPY app-sandbox/Cargo.toml app-sandbox/
-RUN cargo fetch
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends pkg-config libssl-dev && \
+    rm -rf /var/lib/apt/lists/*
 
 # Build sandbox worker binary
 COPY . .

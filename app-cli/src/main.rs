@@ -7,13 +7,17 @@ use app_core::{
     create_pool, AppConfig, ApprovalDecision, ApprovalGate, DiffEngine, FileGuardBuilder,
     PolicyContext, PolicyEngine, PolicyEvaluation, RunRecorder, RunStatus, StepStatus,
 };
+use app_sandbox::{ExecuteRequest, SandboxClient};
 use clap::{Parser, Subcommand};
+use dirs::home_dir;
 use serde_json::json;
+use tokio::fs;
 use tokio::fs::File;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
+use which::which;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -107,12 +111,15 @@ async fn show_config(config_path: Option<&Path>, cmd: ConfigCommand) -> Result<(
 }
 
 async fn exec(config_path: Option<&Path>, cmd: ExecCommand) -> Result<()> {
-    let mut cfg = load_config(config_path)?;
+    let cfg = load_config(config_path)?;
     cfg.ensure_workspace()?;
 
     let policy_engine = PolicyEngine::try_from_path(cfg.policies.default_path.as_deref())?;
 
-    let agent_mode = cmd.agent_mode.unwrap_or_else(|| cfg.external_cli_mode());
+    let agent_mode = cmd
+        .agent_mode
+        .clone()
+        .unwrap_or_else(|| cfg.external_cli_mode());
     let cmdline = build_cmdline(&cfg, &cmd)?;
 
     let pool = create_pool(&cfg.database).await?;
@@ -231,8 +238,131 @@ async fn exec(config_path: Option<&Path>, cmd: ExecCommand) -> Result<()> {
         }
     }
 
-    let artifacts_root = cfg.workspace.artifacts_root_for_run(run_ctx.run_id());
-    tokio::fs::create_dir_all(&artifacts_root).await?;
+    let artifacts_root = cfg.artifacts_root_for_run(run_ctx.run_id());
+    fs::create_dir_all(&artifacts_root).await?;
+    let mut run_failed = false;
+    let mut sandbox_failed = false;
+
+    if let Some(service_url) = cfg.sandbox.service_url.clone() {
+        let sandbox_client = SandboxClient::new(service_url.to_string());
+        let sandbox_step_id = run_ctx.record_step_start("sandbox dry run").await?;
+        let sandbox_dir = artifacts_root.join("sandbox");
+        fs::create_dir_all(&sandbox_dir)
+            .await
+            .context("failed to prepare sandbox artifacts directory")?;
+
+        let command: Vec<String> = std::iter::once(cmdline.program.clone())
+            .chain(cmdline.args.clone())
+            .collect();
+        let working_dir = cfg
+            .external_cli
+            .working_dir
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string());
+
+        match sandbox_client
+            .execute_step(ExecuteRequest {
+                run_id: run_ctx.run_id(),
+                step_id: sandbox_step_id,
+                command,
+                working_dir,
+                network_enabled: cfg.sandbox.network_allowed,
+            })
+            .await
+        {
+            Ok(response) => {
+                let exit_code = response.exit_code;
+                let stdout = response.stdout;
+                let stderr = response.stderr;
+                let changed_files = response.changed_files;
+
+                let stdout_path = sandbox_dir.join("stdout.log");
+                let stderr_path = sandbox_dir.join("stderr.log");
+                fs::write(&stdout_path, stdout.as_bytes())
+                    .await
+                    .context("failed to write sandbox stdout")?;
+                fs::write(&stderr_path, stderr.as_bytes())
+                    .await
+                    .context("failed to write sandbox stderr")?;
+
+                run_ctx
+                    .record_event(
+                        Some(sandbox_step_id),
+                        "info",
+                        json!({
+                            "event": "sandbox_result",
+                            "exit_code": exit_code,
+                            "changed_files": changed_files.clone(),
+                        }),
+                    )
+                    .await?;
+
+                if !changed_files.is_empty() {
+                    run_ctx
+                        .record_artifact(
+                            Some(sandbox_step_id),
+                            "sandbox_changed_files",
+                            "changed_files",
+                            json!({ "files": changed_files }),
+                        )
+                        .await?;
+                }
+
+                let stdout_path_str = path_to_string(&stdout_path)?;
+                let stderr_path_str = path_to_string(&stderr_path)?;
+                let step_status = if exit_code == 0 {
+                    StepStatus::Succeeded
+                } else {
+                    run_failed = true;
+                    sandbox_failed = true;
+                    StepStatus::Failed
+                };
+
+                run_ctx
+                    .record_step_finish(
+                        sandbox_step_id,
+                        step_status,
+                        Some(stdout_path_str.as_str()),
+                        Some(stderr_path_str.as_str()),
+                        None,
+                    )
+                    .await?;
+            }
+            Err(err) => {
+                run_failed = true;
+                sandbox_failed = true;
+                run_ctx
+                    .record_event(
+                        Some(sandbox_step_id),
+                        "error",
+                        json!({
+                            "event": "sandbox_error",
+                            "error": err.to_string(),
+                        }),
+                    )
+                    .await?;
+
+                run_ctx
+                    .record_step_finish(sandbox_step_id, StepStatus::Failed, None, None, None)
+                    .await?;
+            }
+        }
+    }
+
+    if sandbox_failed {
+        run_ctx
+            .record_event(
+                None,
+                "error",
+                json!({
+                    "event": "sandbox_preflight_failed",
+                    "message": "sandbox execution failed; aborting external CLI",
+                }),
+            )
+            .await?;
+        run_ctx.finish(RunStatus::Failed).await?;
+        bail!("sandbox preflight failed");
+    }
 
     let mut guard_builder = FileGuardBuilder::new(&cfg.workspace.root);
     if let Some(budget) = policy_evaluation.budget.clone() {
@@ -314,11 +444,13 @@ async fn exec(config_path: Option<&Path>, cmd: ExecCommand) -> Result<()> {
         })
         .sum();
     if let Err(e) = guard.enforce_budget(&changes, total_lines) {
+        run_failed = true;
         run_ctx
             .record_event(
                 Some(step_id),
                 "warn",
                 json!({
+                    "event": "change_budget_exceeded",
                     "message": "change budget exceeded",
                     "error": e.to_string(),
                 }),
@@ -334,10 +466,14 @@ async fn exec(config_path: Option<&Path>, cmd: ExecCommand) -> Result<()> {
     }
     run_ctx.record_file_changes(step_id, &changes).await?;
 
-    let run_status = if status == StepStatus::Succeeded {
-        RunStatus::Succeeded
-    } else {
+    if status != StepStatus::Succeeded {
+        run_failed = true;
+    }
+
+    let run_status = if run_failed {
         RunStatus::Failed
+    } else {
+        RunStatus::Succeeded
     };
     run_ctx.finish(run_status).await?;
 
@@ -399,16 +535,92 @@ impl CommandLine {
 }
 
 fn build_cmdline(cfg: &AppConfig, cmd: &ExecCommand) -> Result<CommandLine> {
-    let program = if let Some(override_cmd) = &cmd.command {
-        override_cmd.clone()
-    } else if !cfg.external_cli.command.is_empty() {
-        cfg.external_cli.command.clone()
-    } else {
-        bail!("external CLI command not provided");
-    };
+    let program = resolve_external_program(cfg, cmd)?;
     let mut args = cfg.external_cli.default_args.clone();
     args.extend(cmd.passthrough.clone());
     Ok(CommandLine { program, args })
+}
+
+fn resolve_external_program(cfg: &AppConfig, cmd: &ExecCommand) -> Result<String> {
+    let mut errors = Vec::new();
+
+    if let Some(override_cmd) = &cmd.command {
+        return normalize_command_path(override_cmd)
+            .with_context(|| format!("failed to resolve override command '{override_cmd}'"));
+    }
+
+    let configured = cfg.external_cli.command.trim();
+    if !configured.is_empty() {
+        match normalize_command_path(configured) {
+            Ok(path) => return Ok(path),
+            Err(err) => {
+                errors.push(format!(
+                    "configured external_cli.command ('{configured}') could not be used: {err}"
+                ));
+            }
+        }
+    }
+
+    if let Some(auto) = auto_detect_droid_cli(&mut errors) {
+        return Ok(auto);
+    }
+
+    let mut message = String::from("unable to locate the external CLI binary.");
+    if !errors.is_empty() {
+        message.push(' ');
+        message.push_str(&errors.join(" "));
+    }
+    message.push_str(
+        " Install the Factory Droid CLI (irm https://app.factory.ai/cli/windows | iex) \
+         or set external_cli.command to the absolute path of the target executable.",
+    );
+    bail!(message);
+}
+
+fn normalize_command_path(command: &str) -> Result<String> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        bail!("command value is empty");
+    }
+
+    let candidate = Path::new(trimmed);
+    if candidate.is_absolute() || trimmed.contains(['\\', '/']) {
+        if candidate.exists() {
+            return Ok(candidate.to_string_lossy().to_string());
+        }
+        bail!("expected binary at '{}' but it does not exist", trimmed);
+    }
+
+    match which(trimmed) {
+        Ok(path) => Ok(path.to_string_lossy().to_string()),
+        Err(_) => bail!("binary '{}' not found on PATH", trimmed),
+    }
+}
+
+fn auto_detect_droid_cli(errors: &mut Vec<String>) -> Option<String> {
+    if let Ok(env_path) = std::env::var("DROID_CLI_PATH") {
+        let candidate = PathBuf::from(env_path.clone());
+        if candidate.exists() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+        errors.push(format!(
+            "DROID_CLI_PATH points to '{}' but no file was found",
+            candidate.display()
+        ));
+    }
+
+    if let Some(home) = home_dir() {
+        let candidate = home.join("bin").join("droid.exe");
+        if candidate.exists() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+
+    if let Ok(path) = which("droid") {
+        return Some(path.to_string_lossy().to_string());
+    }
+
+    None
 }
 
 async fn execute_process(
@@ -486,6 +698,10 @@ struct ApprovalPromptResult {
 }
 
 fn prompt_for_approval(gate: &ApprovalGate) -> Result<ApprovalPromptResult> {
+    if let Some(auto) = auto_approval_override(gate) {
+        return Ok(auto);
+    }
+
     println!(
         "\nPolicy '{}' requires approval (severity: {}).",
         gate.policy, gate.severity
@@ -538,6 +754,50 @@ fn current_operator() -> String {
     std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "unknown".to_string())
+}
+
+fn auto_approval_override(gate: &ApprovalGate) -> Option<ApprovalPromptResult> {
+    use std::env;
+
+    let mode = env::var("DROID_GUARD_APPROVAL_MODE").ok()?;
+    let decided_by = env::var("DROID_GUARD_APPROVAL_OPERATOR")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(current_operator);
+    let note = env::var("DROID_GUARD_APPROVAL_NOTE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            Some(format!(
+                "Auto decision via DROID_GUARD_APPROVAL_MODE ({mode})"
+            ))
+        });
+
+    match mode.as_str() {
+        "auto-approve" => {
+            println!(
+                "Automatically approving gate '{}' ({}) via DROID_GUARD_APPROVAL_MODE",
+                gate.gate, gate.policy
+            );
+            Some(ApprovalPromptResult {
+                approved: true,
+                decided_by,
+                note,
+            })
+        }
+        "auto-reject" => {
+            println!(
+                "Automatically rejecting gate '{}' ({}) via DROID_GUARD_APPROVAL_MODE",
+                gate.gate, gate.policy
+            );
+            Some(ApprovalPromptResult {
+                approved: false,
+                decided_by,
+                note,
+            })
+        }
+        _ => None,
+    }
 }
 
 trait ExternalCliConfigExt {

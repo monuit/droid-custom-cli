@@ -29,7 +29,7 @@ impl DiffEngine {
 
         for group in diff.grouped_ops(3) {
             for op in group {
-                for change in diff.iter_changes(op) {
+                for change in diff.iter_changes(&op) {
                     use similar::ChangeTag::*;
                     match change.tag() {
                         Delete => {

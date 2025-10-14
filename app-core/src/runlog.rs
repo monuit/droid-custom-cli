@@ -4,7 +4,6 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use chrono::Utc;
 use serde_json::{self, Value};
-use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 use crate::db::DbPool;
@@ -145,6 +144,32 @@ impl RunContext {
             )
             .await
             .context("failed to update step")?;
+        Ok(())
+    }
+
+    pub async fn record_artifact(
+        &self,
+        step_id: Option<Uuid>,
+        kind: &str,
+        path_or_blob: &str,
+        meta_json: Value,
+    ) -> Result<()> {
+        let client = self.inner.pool.get().await?;
+        client
+            .execute(
+                "INSERT INTO artifacts (id, run_id, step_id, kind, path_or_blob, meta_json)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+                &[
+                    &Uuid::new_v4(),
+                    &self.inner.run_id,
+                    &step_id,
+                    &kind,
+                    &path_or_blob,
+                    &meta_json,
+                ],
+            )
+            .await
+            .context("failed to insert artifact")?;
         Ok(())
     }
 

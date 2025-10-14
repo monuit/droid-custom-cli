@@ -63,10 +63,18 @@ impl AppConfig {
     }
 
     pub fn ensure_workspace(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.workspace.root)
-            .with_context(|| format!("failed to create workspace at {}", self.workspace.root.display()))?;
-        std::fs::create_dir_all(&self.workspace.artifacts_dir)
-            .with_context(|| format!("failed to create artifacts dir at {}", self.workspace.artifacts_dir.display()))?;
+        std::fs::create_dir_all(&self.workspace.root).with_context(|| {
+            format!(
+                "failed to create workspace at {}",
+                self.workspace.root.display()
+            )
+        })?;
+        std::fs::create_dir_all(&self.workspace.artifacts_dir).with_context(|| {
+            format!(
+                "failed to create artifacts dir at {}",
+                self.workspace.artifacts_dir.display()
+            )
+        })?;
         Ok(())
     }
 }
@@ -108,7 +116,10 @@ impl DatabaseConfig {
         let host = self.host.clone().unwrap_or_else(|| "127.0.0.1".to_string());
         let port = self.port.unwrap_or(5433);
         let user = self.user.clone().unwrap_or_else(|| "guardian".to_string());
-        let password = self.password.clone().unwrap_or_else(|| "guardian".to_string());
+        let password = self
+            .password
+            .clone()
+            .unwrap_or_else(|| "guardian".to_string());
         let name = self.name.clone().unwrap_or_else(|| "guardian".to_string());
 
         Ok(format!(
@@ -179,7 +190,7 @@ pub struct ExternalCliConfig {
 impl Default for ExternalCliConfig {
     fn default() -> Self {
         Self {
-            command: "their-cli.exe".to_string(),
+            command: "droid.exe".to_string(),
             default_args: Vec::new(),
             working_dir: None,
             default_mode: Some("assist".to_string()),

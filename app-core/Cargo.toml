@@ -9,7 +9,6 @@ description = "Core orchestration layer for the Droid guard CLI"
 anyhow.workspace = true
 async-trait.workspace = true
 base64.workspace = true
-bytecount.workspace = true
 chrono.workspace = true
 config.workspace = true
 deadpool-postgres.workspace = true

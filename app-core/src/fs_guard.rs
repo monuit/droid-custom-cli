@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -78,9 +77,8 @@ pub struct FileGuard {
 }
 
 #[derive(Debug, Clone)]
-struct FileSnapshot {
+pub struct FileSnapshot {
     digest: String,
-    lines: usize,
     content: Option<String>,
 }
 
@@ -105,14 +103,12 @@ impl FileGuard {
             let rel = path.strip_prefix(&self.root).unwrap_or(path).to_path_buf();
             let content = fs::read(path)
                 .with_context(|| format!("failed to read file {}", path.display()))?;
-            let lines = bytecount::count(&content, b'\n');
             let digest = Sha256::digest(&content);
             let content_str = String::from_utf8(content.clone()).ok();
             map.insert(
                 rel,
                 FileSnapshot {
                     digest: format!("{:x}", digest),
-                    lines,
                     content: content_str,
                 },
             );
@@ -176,11 +172,7 @@ impl FileGuard {
 
         if let Some(max_lines) = self.budget.max_lines {
             if total_lines > max_lines {
-                anyhow::bail!(
-                    "changed lines {} exceeds budget {}",
-                    total_lines,
-                    max_lines
-                );
+                anyhow::bail!("changed lines {} exceeds budget {}", total_lines, max_lines);
             }
         }
 

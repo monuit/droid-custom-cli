@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 );
 
 CREATE TABLE IF NOT EXISTS policies (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     name TEXT NOT NULL,
     version TEXT NOT NULL,
     rules_json JSONB NOT NULL,
@@ -62,15 +62,26 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 
 CREATE TABLE IF NOT EXISTS events (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    run_id UUID NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-    step_id UUID REFERENCES steps(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
+    run_id UUID NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    step_id UUID REFERENCES steps (id) ON DELETE CASCADE,
     ts TIMESTAMPTZ NOT NULL DEFAULT now(),
-    level TEXT NOT NULL CHECK (level IN ('trace', 'debug', 'info', 'warn', 'error')),
+    level TEXT NOT NULL CHECK (
+        level IN (
+            'trace',
+            'debug',
+            'info',
+            'warn',
+            'error'
+        )
+    ),
     message_json JSONB NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_steps_run_id_idx ON steps (run_id, idx);
+
 CREATE INDEX IF NOT EXISTS idx_events_run_id_ts ON events (run_id, ts DESC);
+
 CREATE INDEX IF NOT EXISTS idx_events_message_json ON events USING GIN (message_json);
+
 CREATE INDEX IF NOT EXISTS idx_artifacts_run_step ON artifacts (run_id, step_id);

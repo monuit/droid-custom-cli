@@ -24,9 +24,10 @@ pub async fn create_pool(cfg: &DatabaseConfig) -> Result<DbPool, DbPoolError> {
     let mgr_config = ManagerConfig {
         recycling_method: RecyclingMethod::Fast,
     };
+    dp_cfg.manager = Some(mgr_config);
 
     let pool = dp_cfg
-        .create_pool(Some(NoTls), mgr_config)
+        .create_pool(Some(deadpool_postgres::Runtime::Tokio1), NoTls)
         .map_err(DbPoolError::Pool)?;
     Ok(pool)
 }
@@ -52,7 +53,9 @@ impl Migrator {
             let sql = std::fs::read_to_string(&path)
                 .with_context(|| format!("failed to read migration {}", path.display()))?;
             tracing::info!(migration = %path.display(), "applying migration");
-            client.batch_execute(&sql).await
+            client
+                .batch_execute(&sql)
+                .await
                 .with_context(|| format!("failed to execute migration {}", path.display()))?;
         }
         Ok(())
@@ -75,7 +78,12 @@ impl Migrator {
 
     fn collect_migrations(&self) -> anyhow::Result<Vec<PathBuf>> {
         let mut files: Vec<PathBuf> = std::fs::read_dir(&self.migrations_dir)
-            .with_context(|| format!("failed to read migrations dir {}", self.migrations_dir.display()))?
+            .with_context(|| {
+                format!(
+                    "failed to read migrations dir {}",
+                    self.migrations_dir.display()
+                )
+            })?
             .filter_map(|entry| {
                 entry.ok().and_then(|e| {
                     let path = e.path();

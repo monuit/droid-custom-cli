@@ -19,12 +19,7 @@ impl SandboxClient {
 
     pub async fn execute_step(&self, request: ExecuteRequest) -> Result<ExecuteResponse> {
         let url = format!("{}/execute", self.base_url.trim_end_matches('/'));
-        let response = self
-            .http
-            .post(url)
-            .json(&request)
-            .send()
-            .await?;
+        let response = self.http.post(url).json(&request).send().await?;
         let status = response.status();
         if !status.is_success() {
             anyhow::bail!("sandbox worker error: {status}");
@@ -43,9 +38,17 @@ pub struct ExecuteRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SandboxFileChange {
+    pub path: String,
+    pub kind: String,
+    pub hash_before: Option<String>,
+    pub hash_after: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecuteResponse {
     pub exit_code: i32,
     pub stdout: String,
     pub stderr: String,
-    pub changed_files: Vec<String>,
+    pub changed_files: Vec<SandboxFileChange>,
 }
